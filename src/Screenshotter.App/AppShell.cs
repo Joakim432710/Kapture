@@ -96,9 +96,12 @@ public sealed class TrayApp
     public void Run()
     {
         CreateMessageWindow();
-        RegisterHotkeys();
+        List<string> conflicts = RegisterHotkeys();
         AddTrayIcon();
-        ShowBalloon("Kapture is running", "Ctrl+Shift+S region · right-click the tray icon for more.");
+        if (conflicts.Count > 0)
+            WarnHotkeyConflicts(conflicts);
+        else
+            ShowBalloon("Kapture is running", "Ctrl+PrtScn region · right-click the tray icon for more.");
 
         while (Native.GetMessageW(out Native.MSG msg, 0, 0, 0) > 0)
         {
@@ -129,20 +132,30 @@ public sealed class TrayApp
             throw new InvalidOperationException($"CreateWindowEx failed (0x{Marshal.GetLastWin32Error():X}).");
     }
 
-    private void RegisterHotkeys()
+    // Returns the descriptions of any hotkeys that couldn't be registered (already owned by another app).
+    private List<string> RegisterHotkeys()
     {
-        Register(RegionHotkeyId, _settings.RegionHotkey);
-        Register(FullscreenHotkeyId, _settings.FullscreenHotkey);
-        Register(WindowHotkeyId, _settings.ActiveWindowHotkey);
-        Register(MonitorHotkeyId, _settings.MonitorHotkey);
-        Register(RecordHotkeyId, _settings.RecordHotkey);
+        var failed = new List<string>();
+        Register(RegionHotkeyId, _settings.RegionHotkey, failed);
+        Register(FullscreenHotkeyId, _settings.FullscreenHotkey, failed);
+        Register(WindowHotkeyId, _settings.ActiveWindowHotkey, failed);
+        Register(MonitorHotkeyId, _settings.MonitorHotkey, failed);
+        Register(RecordHotkeyId, _settings.RecordHotkey, failed);
+        return failed;
     }
 
-    private void Register(int id, HotkeyBinding b)
+    private void Register(int id, HotkeyBinding b, List<string> failed)
     {
         if (!b.Enabled || b.Vk == 0) return;
         if (!Native.RegisterHotKey(_hwnd, id, b.Modifiers | Native.MOD_NOREPEAT, b.Vk))
-            Console.Error.WriteLine($"Warning: failed to register hotkey id {id} (already in use?).");
+            failed.Add(HotkeyFormat.Describe(b.Modifiers, b.Vk));
+    }
+
+    private void WarnHotkeyConflicts(List<string> failed)
+    {
+        if (failed.Count == 0) return;
+        ShowBalloon("Some hotkeys are unavailable",
+            $"Another app is using: {string.Join(", ", failed)}. Reassign them in Settings.");
     }
 
     private void UnregisterHotkeys()
@@ -181,13 +194,13 @@ public sealed class TrayApp
     private void ShowTrayMenu()
     {
         nint menu = Native.CreatePopupMenu();
-        Native.AppendMenuW(menu, Native.MF_STRING, (nuint)MenuCapture, "Capture region / annotate\tCtrl+Shift+S");
-        Native.AppendMenuW(menu, Native.MF_STRING, (nuint)MenuFullscreen, "Capture fullscreen");
-        Native.AppendMenuW(menu, Native.MF_STRING, (nuint)MenuActiveWindow, "Capture active window");
+        Native.AppendMenuW(menu, Native.MF_STRING, (nuint)MenuCapture, "Capture region / annotate\tCtrl+PrtScn");
+        Native.AppendMenuW(menu, Native.MF_STRING, (nuint)MenuFullscreen, "Capture fullscreen\tPrtScn");
+        Native.AppendMenuW(menu, Native.MF_STRING, (nuint)MenuActiveWindow, "Capture active window\tAlt+PrtScn");
         Native.AppendMenuW(menu, Native.MF_STRING, (nuint)MenuMonitor, "Capture this monitor");
         Native.AppendMenuW(menu, Native.MF_SEPARATOR, (nuint)0, null);
         Native.AppendMenuW(menu, Native.MF_STRING, (nuint)MenuRecord,
-            _recorder is { IsRecording: true } ? "Stop recording" : "Record region…\tCtrl+Shift+R");
+            _recorder is { IsRecording: true } ? "Stop recording" : "Record region…\tShift+PrtScn");
         Native.AppendMenuW(menu, Native.MF_SEPARATOR, (nuint)0, null);
         Native.AppendMenuW(menu, Native.MF_STRING, (nuint)MenuOpenFolder, "Open screenshots folder");
         Native.AppendMenuW(menu, Native.MF_STRING, (nuint)MenuSettings, "Settings…");
@@ -467,7 +480,7 @@ public sealed class TrayApp
         _frame = null; _bar = null;
         frame?.Close(); bar?.Close(); // dispose the non-modal chrome windows
 
-        UpdateTrayTip("Kapture - Ctrl+Shift+S to capture");
+        UpdateTrayTip("Kapture - Ctrl+PrtScn to capture");
         string? path = rec.Stop();
         string? err = rec.Error?.Message ?? rec.FfmpegError;
         rec.Dispose();
@@ -498,7 +511,7 @@ public sealed class TrayApp
         _frame = null; _bar = null;
         frame?.Close(); bar?.Close();
 
-        UpdateTrayTip("Kapture - Ctrl+Shift+S to capture");
+        UpdateTrayTip("Kapture - Ctrl+PrtScn to capture");
         rec.Abort();   // stops ffmpeg and deletes the partial file
         rec.Dispose();
         if (_settings.ShowNotification) ShowBalloon("Recording discarded", "The recording was aborted and not saved.");
@@ -573,7 +586,7 @@ public sealed class TrayApp
         }
         finally
         {
-            RegisterHotkeys();
+            WarnHotkeyConflicts(RegisterHotkeys());
         }
     }
 
@@ -605,7 +618,7 @@ public sealed class TrayApp
         var data = NewIconData(Native.NIF_MESSAGE | Native.NIF_ICON | Native.NIF_TIP);
         data.uCallbackMessage = TrayCallbackMessage;
         data.hIcon = LoadTrayIcon();
-        data.szTip = "Kapture - Ctrl+Shift+S to capture";
+        data.szTip = "Kapture - Ctrl+PrtScn to capture";
         _trayAdded = Native.Shell_NotifyIconW(Native.NIM_ADD, ref data);
     }
 

@@ -28,15 +28,17 @@ Requirements:
 
 ## Default hotkeys
 
+The defaults mirror ShareX's out-of-the-box Print Screen bindings:
+
 | Action | Shortcut |
 | --- | --- |
-| Region capture / annotate | `Ctrl+Shift+S` |
-| Fullscreen capture | `Ctrl+Shift+F` |
-| Active window capture | `Ctrl+Shift+W` |
-| Capture this monitor | `Ctrl+Shift+M` |
-| Record a region | `Ctrl+Shift+R` |
+| Region capture / annotate | `Ctrl+PrintScreen` |
+| Fullscreen capture | `PrintScreen` |
+| Active window capture | `Alt+PrintScreen` |
+| Record a region | `Shift+PrintScreen` |
 
-All hotkeys, output folder, formats, audio and recording options are configurable in Settings (right-click the tray icon).
+Per-monitor capture is available from the tray menu; it has no default hotkey (ShareX doesn't bind one), but you can assign one in Settings.
+All hotkeys, the output folder, formats and audio/recording options are configurable in Settings (right-click the tray icon).
 
 ## Build from source
 

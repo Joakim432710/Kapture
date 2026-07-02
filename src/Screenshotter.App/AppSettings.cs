@@ -18,18 +18,22 @@ public sealed class HotkeyBinding
 }
 
 /// <summary>
-/// Persisted user settings (JSON at %APPDATA%\Screenshotter\settings.json), edited via the
-/// in-app Settings window. Loaded at startup; defaults give each capture mode a Ctrl+Shift hotkey.
+/// Persisted user settings (JSON at %APPDATA%\Kapture\settings.json), edited via the in-app Settings
+/// window. Loaded at startup; the default hotkeys mirror ShareX's out-of-the-box Print Screen bindings.
 /// </summary>
 public sealed class AppSettings
 {
-    private const uint CtrlShift = 0x0002 | 0x0004; // MOD_CONTROL | MOD_SHIFT
+    // RegisterHotKey modifier bits.
+    private const uint Ctrl = 0x0002, Alt = 0x0001, Shift = 0x0004;
+    private const uint PrintScreen = 0x2C; // VK_SNAPSHOT
 
-    public HotkeyBinding RegionHotkey { get; set; } = new(true, CtrlShift, 0x53);        // Ctrl+Shift+S
-    public HotkeyBinding FullscreenHotkey { get; set; } = new(true, CtrlShift, 0x46);    // Ctrl+Shift+F
-    public HotkeyBinding ActiveWindowHotkey { get; set; } = new(true, CtrlShift, 0x57);  // Ctrl+Shift+W
-    public HotkeyBinding MonitorHotkey { get; set; } = new(true, CtrlShift, 0x4D);       // Ctrl+Shift+M
-    public HotkeyBinding RecordHotkey { get; set; } = new(true, CtrlShift, 0x52);        // Ctrl+Shift+R
+    // Defaults mirror ShareX's out-of-the-box hotkeys (all Print Screen based). Kapture's per-monitor
+    // capture has no ShareX default, so it ships disabled (Ctrl+Shift+PrintScreen if the user enables it).
+    public HotkeyBinding RegionHotkey { get; set; } = new(true, Ctrl, PrintScreen);            // Ctrl + PrintScreen
+    public HotkeyBinding FullscreenHotkey { get; set; } = new(true, 0, PrintScreen);           // PrintScreen
+    public HotkeyBinding ActiveWindowHotkey { get; set; } = new(true, Alt, PrintScreen);       // Alt + PrintScreen
+    public HotkeyBinding MonitorHotkey { get; set; } = new(false, Ctrl | Shift, PrintScreen);  // (no ShareX default)
+    public HotkeyBinding RecordHotkey { get; set; } = new(true, Shift, PrintScreen);           // Shift + PrintScreen
 
     public int RecordFps { get; set; } = 30;
 
