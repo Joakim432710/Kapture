@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Screenshotter.App/Screenshotter.App.csproj" />
+    <Project Path="src/Screenshotter.Capture/Screenshotter.Capture.csproj" />
+    <Project Path="src/Screenshotter.Core/Screenshotter.Core.csproj" />
+    <Project Path="src/Screenshotter.Editor/Screenshotter.Editor.csproj" />
+    <Project Path="src/Screenshotter.Output/Screenshotter.Output.csproj" />
+    <Project Path="src/Screenshotter.Overlay/Screenshotter.Overlay.csproj" />
+    <Project Path="src/Screenshotter.Recording/Screenshotter.Recording.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Screenshotter.CaptureSpike/Screenshotter.CaptureSpike.csproj" />
+    <Project Path="tools/Screenshotter.OverlaySpike/Screenshotter.OverlaySpike.csproj" />
+    <Project Path="tools/Screenshotter.RecordSpike/Screenshotter.RecordSpike.csproj" />
+  </Folder>
+</Solution>

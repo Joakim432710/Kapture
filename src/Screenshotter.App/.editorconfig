@@ -1,0 +1,6 @@
+root = false
+
+# The settings window's controls are built in code, never in the WinForms visual designer, so the
+# designer-serialization analyzer (WFO1000) doesn't apply to them.
+[*.cs]
+dotnet_diagnostic.WFO1000.severity = none

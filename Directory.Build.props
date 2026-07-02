@@ -1,0 +1,17 @@
+<Project>
+
+  <!-- Shared settings for every project in the Kapture solution. -->
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <Authors>Joachim Olsson</Authors>
+    <Company>Joachim Olsson</Company>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- GPU/DXGI interop is 64-bit only; force x64 codegen without touching the
+         solution's Any CPU build dimension so dotnet build/run stays frictionless. -->
+    <PlatformTarget>x64</PlatformTarget>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+</Project>

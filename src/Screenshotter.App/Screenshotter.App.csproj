@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Screenshotter.Core\Screenshotter.Core.csproj" />
+    <ProjectReference Include="..\Screenshotter.Capture\Screenshotter.Capture.csproj" />
+    <ProjectReference Include="..\Screenshotter.Overlay\Screenshotter.Overlay.csproj" />
+    <ProjectReference Include="..\Screenshotter.Output\Screenshotter.Output.csproj" />
+    <ProjectReference Include="..\Screenshotter.Editor\Screenshotter.Editor.csproj" />
+    <ProjectReference Include="..\Screenshotter.Recording\Screenshotter.Recording.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>kap.ico</ApplicationIcon>
+    <AssemblyName>Kapture</AssemblyName>
+    <Product>Kapture</Product>
+    <!-- WinForms is used only for the settings window; the tray + overlay stay Win32/Direct2D. -->
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Copied next to the exe so the tray can load it as an HICON at runtime. -->
+    <None Update="kap.ico"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
+  </ItemGroup>
+
+</Project>
