@@ -23,6 +23,9 @@ public sealed class CaptureEngine
     private const int DxgiErrorAccessLost = unchecked((int)0x887A0026);
     private const int DxgiErrorNotCurrentlyAvailable = unchecked((int)0x887A0022);
 
+    /// <summary>Number of HDR outputs that were successfully tonemapped in the last capture (diagnostic).</summary>
+    public int LastHdrTonemapped { get; private set; }
+
     /// <summary>Lightweight enumeration of attached outputs for diagnostics / planning.</summary>
     public List<DisplayOutput> EnumerateOutputs()
     {
@@ -46,14 +49,142 @@ public sealed class CaptureEngine
         return result;
     }
 
+    /// <summary>Overlays correctly tonemapped pixels onto the BitBlt canvas for any HDR monitor. GDI
+    /// BitBlt can't tonemap HDR (it clips the scRGB composition, leaving it badly overexposed), so for
+    /// HDR outputs we duplicate the desktop forced to scRGB FP16 and tonemap it to SDR. SDR monitors and
+    /// the no-HDR case are untouched — they keep the fast, reliable BitBlt.</summary>
+    private void OverlayHdrOutputs(PixelRect virt, byte[] canvas, int width, int height)
+    {
+        using IDXGIFactory1 factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+        for (uint a = 0; factory.EnumAdapters1(a, out IDXGIAdapter1 adapter).Success; a++)
+        {
+            using (adapter)
+            {
+                ID3D11Device? device = null;
+                ID3D11DeviceContext? context = null;
+                try
+                {
+                    for (uint o = 0; adapter.EnumOutputs(o, out IDXGIOutput output).Success; o++)
+                    {
+                        using (output)
+                        {
+                            OutputDescription desc = output.Description;
+                            if (!desc.AttachedToDesktop) continue;
+                            bool isHdr;
+                            try { using IDXGIOutput6 o6 = output.QueryInterface<IDXGIOutput6>(); isHdr = o6.Description1.ColorSpace == ColorSpaceType.RgbFullG2084NoneP2020; }
+                            catch { isHdr = false; }
+                            if (!isHdr) continue;
+
+                            if (device is null)
+                            {
+                                FeatureLevel[] levels = { FeatureLevel.Level_11_1, FeatureLevel.Level_11_0 };
+                                if (D3D11.D3D11CreateDevice(adapter, DriverType.Unknown, DeviceCreationFlags.BgraSupport, levels, out device).Failure || device is null)
+                                    return;
+                                context = device.ImmediateContext;
+                            }
+                            var dc = desc.DesktopCoordinates;
+                            var bounds = new PixelRect(dc.Left, dc.Top, dc.Right, dc.Bottom);
+                            float sdrWhite = Hdr.SdrWhiteNits(desc.DeviceName);
+                            try { if (CaptureHdrOutput(device, context!, output, bounds, virt, canvas, width, height, sdrWhite)) LastHdrTonemapped++; }
+                            catch (Exception ex) { Console.Error.WriteLine($"[hdr] {desc.DeviceName}: {ex.Message} — left as SDR BitBlt."); }
+                        }
+                    }
+                }
+                finally { context?.Dispose(); device?.Dispose(); }
+            }
+        }
+    }
+
+    private static bool CaptureHdrOutput(
+        ID3D11Device device, ID3D11DeviceContext context, IDXGIOutput output,
+        PixelRect bounds, PixelRect virt, byte[] canvas, int width, int height, float sdrWhite)
+    {
+        using IDXGIOutput1 o1 = output.QueryInterface<IDXGIOutput1>();
+        IDXGIOutputDuplication dupl;
+        try { dupl = o1.DuplicateOutput(device); }
+        catch (SharpGenException) { return false; } // can't duplicate — keep the BitBlt pixels
+
+        using (dupl)
+        {
+            // The duplicated frame's format tells us the composition mode: R16G16B16A16_Float means the
+            // desktop is composed in scRGB (HDR content is live) and BitBlt would have clipped it — so we
+            // tonemap. An 8-bit frame means SDR composition, which BitBlt already captured correctly, so
+            // we leave it. A short poll rides out the initial all-black priming frame; if only black
+            // frames arrive (exclusive-fullscreen / protected HDR) we give up quickly and keep BitBlt.
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 400)
+            {
+                Result hr = dupl.AcquireNextFrame(120, out _, out IDXGIResource? res);
+                if (hr.Code == DxgiErrorWaitTimeout) continue;
+                if (hr.Failure || res is null) return false;
+                try
+                {
+                    using ID3D11Texture2D tex = res.QueryInterface<ID3D11Texture2D>();
+                    Texture2DDescription td = tex.Description;
+                    if (td.Format != Format.R16G16B16A16_Float) return false; // SDR composition — BitBlt is correct
+
+                    Texture2DDescription sd = td;
+                    sd.Usage = ResourceUsage.Staging; sd.BindFlags = BindFlags.None;
+                    sd.CPUAccessFlags = CpuAccessFlags.Read; sd.MiscFlags = ResourceOptionFlags.None;
+                    sd.MipLevels = 1; sd.ArraySize = 1;
+                    using ID3D11Texture2D staging = device.CreateTexture2D(sd);
+                    context.CopyResource(staging, tex);
+                    MappedSubresource m = context.Map(staging, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
+                    try
+                    {
+                        if (FrameIsBlank(m, (int)td.Width, (int)td.Height)) continue; // priming/black — retry
+                        TonemapInto(m, (int)td.Width, (int)td.Height, bounds, virt, canvas, width, height, sdrWhite);
+                        return true;
+                    }
+                    finally { context.Unmap(staging, 0); }
+                }
+                finally { res.Dispose(); dupl.ReleaseFrame(); }
+            }
+        }
+        return false;
+    }
+
+    private static bool FrameIsBlank(MappedSubresource m, int w, int h)
+    {
+        var row = new byte[w * 8];
+        for (int y = 0; y < h; y += 53)
+        {
+            Marshal.Copy(m.DataPointer + (nint)((long)y * m.RowPitch), row, 0, w * 8);
+            for (int x = 0; x < w; x += 53)
+            {
+                int o = x * 8;
+                if (row[o] != 0 || row[o + 1] != 0 || row[o + 2] != 0 || row[o + 3] != 0 || row[o + 4] != 0 || row[o + 5] != 0)
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    private static void TonemapInto(
+        MappedSubresource m, int texW, int texH, PixelRect bounds, PixelRect virt,
+        byte[] canvas, int width, int height, float sdrWhite)
+    {
+        int dx = bounds.Left - virt.Left, dy = bounds.Top - virt.Top;
+        int copyW = Math.Min(texW, width - dx);
+        int copyH = Math.Min(texH, height - dy);
+        if (dx < 0 || dy < 0 || copyW <= 0 || copyH <= 0) return;
+        var srcRow = new byte[texW * 8];
+        for (int y = 0; y < copyH; y++)
+        {
+            Marshal.Copy(m.DataPointer + (nint)((long)y * m.RowPitch), srcRow, 0, copyW * 8);
+            int dstIndex = ((dy + y) * width + dx) * 4;
+            Hdr.TonemapRowToBgra(srcRow, 0, canvas, dstIndex, copyW, sdrWhite);
+        }
+    }
+
     /// <summary>
     /// Captures the entire virtual desktop into a single CPU-side BGRA frame.
     ///
-    /// Uses GDI BitBlt (like ShareX). DXGI Desktop Duplication is the "fancier" GPU path, but its
-    /// first frame is blank on a static desktop — which is the norm when you press a screenshot
-    /// hotkey — so for a one-shot capture it would simply waste a full read-back before falling back
-    /// here anyway. BitBlt is reliable, captures the current frame regardless of motion, and is
-    /// roughly twice as fast in practice. The duplication path is kept in
+    /// SDR monitors use GDI BitBlt (like ShareX): reliable, captures the current frame regardless of
+    /// motion, no blank-first-frame wait, and ~twice as fast. HDR monitors, however, can't be captured
+    /// correctly by BitBlt (it clips the scRGB composition and the result is badly overexposed), so any
+    /// HDR output is re-captured via DXGI Desktop Duplication forced to scRGB FP16 and tonemapped to SDR,
+    /// then composited over the BitBlt canvas. The duplication engine also lives in
     /// <see cref="CaptureViaDuplication"/> for a future "GPU capture" option / continuous capture.
     /// </summary>
     public CapturedFrame CaptureVirtualDesktop()
@@ -61,6 +192,9 @@ public sealed class CaptureEngine
         PixelRect virt = VirtualBounds();
         byte[] canvas = CaptureViaBitBlt(virt);
         ForceOpaque(canvas);
+        LastHdrTonemapped = 0;
+        try { OverlayHdrOutputs(virt, canvas, virt.Width, virt.Height); }
+        catch (Exception ex) { Console.Error.WriteLine($"[hdr] tonemap pass skipped: {ex.Message}"); }
         return new CapturedFrame { Width = virt.Width, Height = virt.Height, Pixels = canvas, VirtualBounds = virt };
     }
 

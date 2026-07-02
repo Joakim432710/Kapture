@@ -524,6 +524,29 @@ Settings dropdowns (image/video format, tool, font) opened then **instantly clos
 (`OnDeactivate → Close()`). Fix: focus **before** opening. Reproduced/verified in-process (a `--combotest`
 harness that invokes `OnClick` then checks `Application.OpenForms` for the popup: `False` → `True`).
 
+### HDR tonemapping actually implemented (`Hdr.cs`)
+
+The "M5 HDR" milestone was never wired into real captures: the one-shot path is GDI **BitBlt**, which is
+SDR-only and clips the HDR scRGB composition → HDR screenshots came out badly overexposed.
+Fix: after the BitBlt, `CaptureEngine.OverlayHdrOutputs` re-captures each **HDR output**
+(`IDXGIOutput6.Description1.ColorSpace == RgbFullG2084NoneP2020`) via Desktop Duplication and tonemaps it
+over the canvas; SDR monitors and the no-HDR case keep the untouched BitBlt (zero regression, verified
+~180 ms for a 3×4K capture).
+
+Mechanics learned the hard way (probed on the live 3-monitor rig, primary = HDR 400-nit):
+- Basic `DuplicateOutput`'s returned **format is the tell**: `R16G16B16A16_Float` = scRGB composition
+  (HDR live) → tonemap; 8-bit = SDR composition → BitBlt already correct, return fast. (Forcing FP16 via
+  `DuplicateOutput1` instead returned black for the full timeout on SDR desktops → an 800 ms stall on
+  every capture; rejected.)
+- DDA's first frame is an all-black **priming frame**; exclusive-fullscreen / MPO / independent-flip HDR
+  also reads black. So: poll ~400 ms skipping blank frames; if only black, fall back to BitBlt.
+- Tonemap (`Hdr.TonemapRowToBgra`): clamp negatives → normalise by **SDR white level** (from
+  `DISPLAYCONFIG_SDR_WHITE_LEVEL`, default/clamped 200 nits) so SDR white = 1.0 → **filmic highlight
+  rolloff on luminance** (knee 0.8, preserves hue) → sRGB encode. Verified via synthetic scRGB: 200-nit
+  white → 247, 400-nit highlight → 255 (smooth), black → 0.
+- **Not verifiable headlessly** (needs a live HDR window on the HDR display); the user verifies colour.
+  Tunables if it looks off: SDR-white source and `Hdr.Knee`.
+
 ### Next (roadmap)
 
 - Toolbar hover repaints the whole overlay; fine at 4K but could be dirty-rect limited later.
